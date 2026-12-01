@@ -476,9 +476,9 @@ USUARIOS = {
     "jcontreras": {
             "clave": "1234", "rol": "cliente", "nombre": "Jose Contreras",
             "correo": "jcontreras@termofrio.cl",
-            "tf": ["13940"],
-            "ceco": ["2-14-025"],
-            "obra": ["UMAS PAK-ETAPA 1"]
+            "tf": ["13940" , "13932"],
+            "ceco": ["2-14-025" , "2-14-027"],
+            "obra": ["UMAS PAK-ETAPA 1" , "TF-13932 PAK- MASTERPLAN 1A"]
     },
      "mrubilar":  {
             "clave": "1234", "rol": "cliente", "nombre": "Miguel Rubilar",
