@@ -1215,7 +1215,7 @@ with tab2:
         
         cols_view = ['Alerta', 'num_pedido', 'tf', 'obra_codigo', 'quien_envia', 'nivel_urgencia', 'fecha_recepcion', 'fecha_limite', 'kg_estimados', 'kg_reales', 'estado']
         columnas_finales = [c for c in cols_view if c in dfv.columns]
-        st.dataframe(dfv[columnas_finales], use_container_width=True, hide_index=True)
+        #st.dataframe(dfv[columnas_finales], use_container_width=True, hide_index=True)
 
         mapa_materiales = {}
     if not dfv.empty and 'id' in dfv.columns:
