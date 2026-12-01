@@ -1216,44 +1216,85 @@ with tab2:
         cols_view = ['Alerta', 'num_pedido', 'tf', 'obra_codigo', 'quien_envia', 'nivel_urgencia', 'fecha_recepcion', 'fecha_limite', 'kg_estimados', 'kg_reales', 'estado']
         columnas_finales = [c for c in cols_view if c in dfv.columns]
         st.dataframe(dfv[columnas_finales], use_container_width=True, hide_index=True)
+
+        mapa_materiales = {}
+    if not dfv.empty and 'id' in dfv.columns:
+            try:
+                ids_tabla = dfv['id'].dropna().unique().tolist()
+                if ids_tabla:
+                    conn_m = get_connection()
+                    es_pg = "psycopg" in str(type(conn_m)).lower()
+                    ph = ",".join(["%s"] * len(ids_tabla)) if es_pg else ",".join(["?"] * len(ids_tabla))
+                    df_m = pd.read_sql(
+                        f"SELECT pedido_id, material FROM items_pedido WHERE pedido_id IN ({ph})",
+                        conn_m,
+                        params=ids_tabla
+                    )
+                    conn_m.close()
+
+                    if not df_m.empty and 'material' in df_m.columns:
+                        df_m['material'] = df_m['material'].fillna('').astype(str).str.strip()
+                        df_m = df_m[df_m['material'] != '']
+                        mapa_materiales = (
+                            df_m.groupby('pedido_id')['material']
+                            .apply(lambda s: ", ".join(dict.fromkeys(s)))
+                            .to_dict()
+                        )
+            except Exception:
+                mapa_materiales = {}
+
+                dfv = dfv.copy()
+            if 'id' in dfv.columns:
+                dfv['material'] = dfv['id'].map(mapa_materiales).fillna("Sin Especificar")
+            else:
+                dfv['material'] = "Sin Especificar"
+
+            cols_view = [
+                'Alerta', 'num_pedido', 'tf', 'obra_codigo', 'material',
+                'quien_envia', 'nivel_urgencia', 'fecha_recepcion', 'fecha_limite',
+                'kg_estimados', 'kg_reales', 'estado'
+    ]
+    columnas_finales = [c for c in cols_view if c in dfv.columns]
+    st.dataframe(dfv[columnas_finales], use_container_width=True, hide_index=True)
+
         # --- LEYENDA DE KG ESTIMADOS Y PENDIENTES POR MATERIAL ---
-        if not dfv.empty:
-            kg_est_col = pd.to_numeric(dfv['kg_estimados'], errors='coerce').fillna(0.0)
-            kg_real_col = pd.to_numeric(dfv['kg_reales'], errors='coerce').fillna(0.0)
-            mask_pend = dfv['estado'].astype(str).str.strip().str.lower() == 'pendiente'
+    if not dfv.empty:
+        kg_est_col = pd.to_numeric(dfv['kg_estimados'], errors='coerce').fillna(0.0)
+        kg_real_col = pd.to_numeric(dfv['kg_reales'], errors='coerce').fillna(0.0)
+        mask_pend = dfv['estado'].astype(str).str.strip().str.lower() == 'pendiente'
 
-            total_kg_estimados = kg_est_col.sum()
-            kg_pendientes_compra = (kg_est_col[mask_pend] - kg_real_col[mask_pend]).clip(lower=0).sum()
-            cant_pendientes = int(mask_pend.sum())
+        total_kg_estimados = kg_est_col.sum()
+        kg_pendientes_compra = (kg_est_col[mask_pend] - kg_real_col[mask_pend]).clip(lower=0).sum()
+        cant_pendientes = int(mask_pend.sum())
 
-            st.info(
+        st.info(
                 f"📊 **Resumen General (tabla actual):** "
                 f"**Total Kg Estimados:** {total_kg_estimados:,.1f} Kg  |  "
                 f"**Kg Pendientes por Fabricar:** {kg_pendientes_compra:,.1f} Kg ({cant_pendientes} OTs pendientes)"
             )
 
-            # Desglose por tipo de material en las OTs pendientes
-            ids_pend = dfv.loc[mask_pend, 'id'].dropna().tolist() if 'id' in dfv.columns else []
-            if ids_pend:
-                try:
-                    conn_mat = get_connection()
-                    placeholders = ",".join(["%s"] * len(ids_pend)) if hasattr(conn_mat, "cursor") and "psycopg" in str(type(conn_mat)).lower() else ",".join(["?"] * len(ids_pend))
-                    df_mat = pd.read_sql(
-                        f"SELECT pedido_id, material, peso_total FROM items_pedido WHERE pedido_id IN ({placeholders})",
-                        conn_mat,
-                        params=ids_pend
-                    )
-                    conn_mat.close()
+        # Desglose por tipo de material en las OTs pendientes
+        ids_pend = dfv.loc[mask_pend, 'id'].dropna().tolist() if 'id' in dfv.columns else []
+        if ids_pend:
+            try:
+                conn_mat = get_connection()
+                placeholders = ",".join(["%s"] * len(ids_pend)) if hasattr(conn_mat, "cursor") and "psycopg" in str(type(conn_mat)).lower() else ",".join(["?"] * len(ids_pend))
+                df_mat = pd.read_sql(
+                    f"SELECT pedido_id, material, peso_total FROM items_pedido WHERE pedido_id IN ({placeholders})",
+                    conn_mat,
+                    params=ids_pend
+                )
+                conn_mat.close()
 
-                    if not df_mat.empty:
-                        df_mat['material'] = df_mat['material'].fillna('Sin Especificar').astype(str).str.strip()
-                        df_mat['peso_total'] = pd.to_numeric(df_mat['peso_total'], errors='coerce').fillna(0.0)
-                        res_mat = df_mat.groupby('material', as_index=False)['peso_total'].sum().sort_values('peso_total', ascending=False)
+                if not df_mat.empty:
+                    df_mat['material'] = df_mat['material'].fillna('Sin Especificar').astype(str).str.strip()
+                    df_mat['peso_total'] = pd.to_numeric(df_mat['peso_total'], errors='coerce').fillna(0.0)
+                    res_mat = df_mat.groupby('material', as_index=False)['peso_total'].sum().sort_values('peso_total', ascending=False)
 
-                        partes_mat = [f"**{row['material']}:** {row['peso_total']:,.1f} Kg" for _, row in res_mat.iterrows()]
-                        st.caption("🧱 **Pendiente por Material (en OTs pendientes):** " + "  •  ".join(partes_mat))
-                except Exception:
-                    pass
+                    partes_mat = [f"**{row['material']}:** {row['peso_total']:,.1f} Kg" for _, row in res_mat.iterrows()]
+                    st.caption("🧱 **Pendiente por Material (en OTs pendientes):** " + "  •  ".join(partes_mat))
+            except Exception:
+                pass
 
         # =========================================================
         # 🛠️ NUEVO: PANEL PARA EDITAR PIEZAS/ESPECIFICACIONES
