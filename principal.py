@@ -993,323 +993,326 @@ if st.session_state.rol == "cliente":
             
             if not df_mis_pedidos.empty:
                 filtro_est = st.radio("Filtro de visualización:", ["Todos", "Pendientes (En Taller)", "Terminados (Historial)"], horizontal=True)
-                if filtro_est == "Pendientes (En Taller)": df_vista = df_mis_pedidos[df_mis_pedidos['Estado'] == 'Pendiente']
-                elif filtro_est == "Terminados (Historial)": df_vista = df_mis_pedidos[df_mis_pedidos['Estado'] == 'Terminado']
-                else: df_vista = df_mis_pedidos
+                if filtro_est == "Pendientes (En Taller)":
+                    df_vista = df_mis_pedidos[df_mis_pedidos['Estado'] == 'Pendiente']
+                elif filtro_est == "Terminados (Historial)":
+                    df_vista = df_mis_pedidos[df_mis_pedidos['Estado'] == 'Terminado']
+                else:
+                    df_vista = df_mis_pedidos
                     
                 st.dataframe(df_vista.drop(columns=['id']), use_container_width=True, hide_index=True)
                 st.markdown("---")
                 st.markdown("#### 🔍 Ver Detalle y Descargar Comprobante")
                 col_b1, col_b2 = st.columns([1, 2])
+                id_ver = None
                 with col_b1:
-                    pedido_a_ver = st.selectbox("Seleccionar Pedido:", df_vista['num_pedido'].astype(str) + " / " + df_vista['Obra'], key="cli_ver_ped")
+                    pedido_a_ver = st.selectbox(
+                        "Seleccionar Pedido:",
+                        df_vista['num_pedido'].astype(str) + " / " + df_vista['Obra'],
+                        key="cli_ver_ped"
+                    )
                     if pedido_a_ver:
                         id_ver = df_vista[df_vista['num_pedido'].astype(str) + " / " + df_vista['Obra'] == pedido_a_ver].iloc[0]['id']
                 
-                if pedido_a_ver:
+                if pedido_a_ver and id_ver is not None:
                     with col_b2:
                         st.markdown("<br>", unsafe_allow_html=True)
                         df_items_raw = pd.read_sql(f"SELECT * FROM items_pedido WHERE pedido_id={id_ver}", conn)
                         obs_query = pd.read_sql(f"SELECT * FROM pedidos WHERE id={id_ver}", conn)
                         fila_ped = obs_query.iloc[0]
                         
-                        # --- NUEVO: Procesamiento seguro de observaciones ---
                         obs_val = fila_ped['observaciones'] if 'observaciones' in fila_ped else None
                         obs_txt = str(obs_val).strip() if pd.notnull(obs_val) and str(obs_val) not in ['None', 'nan', ''] else ""
                         
                         men_val = fila_ped['men'] if 'men' in fila_ped else None
                         men_txt = str(men_val).strip() if pd.notnull(men_val) and str(men_val) not in ['None', 'nan', ''] else ""
 
-                        # --- NUEVO: Despliegue del mensaje en pantalla ---
                         if obs_txt or men_txt:
                             msj = ""
-                            if men_txt: msj += f"**👤 MEN:** {men_txt} \n"
-                            if obs_txt: msj += f"**📝 Comentarios:** {obs_txt}"
+                            if men_txt:
+                                msj += f"**👤 MEN:** {men_txt} \n"
+                            if obs_txt:
+                                msj += f"**📝 Comentarios:** {obs_txt}"
                             st.warning(msj)
+
+                        items_para_calculo = []
+                        filas_aisl_ped = []
+                        total_m2_ped = 0.0
 
                         if not df_items_raw.empty:
                             df_items_display = df_items_raw[['item_numero', 'descripcion', 'detalles', 'cantidad', 'espesor', 'peso_total']].rename(columns={
-                                'item_numero': 'Ítem', 'descripcion': 'Pieza', 'detalles': 'Especificaciones', 'cantidad': 'Cant.', 'espesor': 'Esp. (mm)', 'peso_total': 'Kg Est.'
+                                'item_numero': 'Ítem', 'descripcion': 'Pieza', 'detalles': 'Especificaciones',
+                                'cantidad': 'Cant.', 'espesor': 'Esp. (mm)', 'peso_total': 'Kg Est.'
                             })
                             st.dataframe(df_items_display, use_container_width=True, hide_index=True)
-                            items_para_calculo = []
-        except Exception as e:
 
-            filas_aisl_ped = []
-            total_m2_ped = 0.0
+                            for idx, row in enumerate(df_items_raw.to_dict(orient="records"), start=1):
+                                pieza = str(row.get("descripcion") or "Pieza").strip()
+                                spec = str(row.get("detalles") or "").strip()
+                                cant = int(float(row.get("cantidad") or 1))
+                                num_item = row.get("item_numero") or idx
 
-            for idx, row in enumerate(df_items_raw.to_dict(orient="records"), start=1):
-                pieza = str(row.get("descripcion") or "Pieza").strip()
-                spec = str(row.get("detalles") or "").strip()
-                cant = int(float(row.get("cantidad") or 1))
-                num_item = row.get("item_numero") or idx
+                                a_cm = float(row.get("ancho_cm") or 0.0)
+                                b_cm = float(row.get("alto_cm") or 0.0)
+                                h_cm = float(row.get("largo_cm") or 0.0)
+                                if a_cm == 0.0 and b_cm == 0.0 and h_cm == 0.0:
+                                    a_cm, b_cm, h_cm = extraer_medidas_cm(spec)
 
-                a_cm = float(row.get("ancho_cm") or 0.0)
-                b_cm = float(row.get("alto_cm") or 0.0)
-                h_cm = float(row.get("largo_cm") or 0.0)
-                if a_cm == 0.0 and b_cm == 0.0 and h_cm == 0.0:
-                    a_cm, b_cm, h_cm = extraer_medidas_cm(spec)
+                                item_dict = {
+                                    "item_num": num_item,
+                                    "tipo": pieza,
+                                    "Descripción": pieza,
+                                    "Detalles/Medidas": spec,
+                                    "ancho_cm": a_cm,
+                                    "alto_cm": b_cm,
+                                    "largo_cm": h_cm,
+                                    "cantidad": cant,
+                                    "Cantidad": cant,
+                                }
+                                items_para_calculo.append(item_dict)
 
-                item_dict = {
-                    "item_num": num_item,
-                    "tipo": pieza,
-                    "Descripción": pieza,
-                    "Detalles/Medidas": spec,
-                    "ancho_cm": a_cm,
-                    "alto_cm": b_cm,
-                    "largo_cm": h_cm,
-                    "cantidad": cant,
-                    "Cantidad": cant,
-                }
-                items_para_calculo.append(item_dict)
+                                m2_item = calcular_superficie_item_m2(item_dict)
+                                total_m2_ped += m2_item
+                                filas_aisl_ped.append({
+                                    "Ítem": num_item,
+                                    "Descripción": pieza,
+                                    "Medidas": spec,
+                                    "Cant.": cant,
+                                    "Aislación (m²)": m2_item,
+                                })
 
-                m2_item = calcular_superficie_item_m2(item_dict)
-                total_m2_ped += m2_item
-                filas_aisl_ped.append({
-                    "Ítem": num_item,
-                    "Descripción": pieza,
-                    "Medidas": spec,
-                    "Cant.": cant,
-                    "Aislación (m²)": m2_item,
-                })
+                            res_mont_ped = calcular_materiales_montaje(items_para_calculo)
+                            with st.expander("📦 Materiales de Montaje Estimados (Kit Terreno SMACNA)", expanded=False):
+                                res_p = res_mont_ped["resumen_linea"]
+                                st.info(
+                                    f"**Línea de Montaje:** {res_p['total_piezas']} piezas en total | "
+                                    f"{res_p['juntas_estimadas']} juntas TDF de acople | "
+                                    f"{res_p['trapecios_soporte']} trapecios de soportería estimados."
+                                )
+                                st.dataframe(
+                                    pd.DataFrame(res_mont_ped["materiales"]),
+                                    column_config={
+                                        "item": "Material",
+                                        "cantidad": st.column_config.NumberColumn("Cantidad", format="%.1f"),
+                                        "unidad": "Unidad",
+                                        "especificacion": "Especificación Técnica / Norma",
+                                    },
+                                    use_container_width=True,
+                                    hide_index=True,
+                                )
 
-                res_mont_ped = calcular_materiales_montaje(items_para_calculo)
-                with st.expander("📦 Materiales de Montaje Estimados (Kit Terreno SMACNA)", expanded=False):
-                    res_p = res_mont_ped["resumen_linea"]
-                    st.info(
-                        f"**Línea de Montaje:** {res_p['total_piezas']} piezas en total | "
-                        f"{res_p['juntas_estimadas']} juntas TDF de acople | "
-                        f"{res_p['trapecios_soporte']} trapecios de soportería estimados."
-                    )
-                    st.dataframe(
-                        pd.DataFrame(res_mont_ped["materiales"]),
-                        column_config={
-                            "item": "Material",
-                            "cantidad": st.column_config.NumberColumn("Cantidad", format="%.1f"),
-                            "unidad": "Unidad",
-                            "especificacion": "Especificación Técnica / Norma",
-                        },
-                        use_container_width=True,
-                        hide_index=True,
-                    )
+                            st.markdown("##### 🧊 Aislación Exterior Estimada por Ítem (m²)")
+                            st.dataframe(
+                                pd.DataFrame(filas_aisl_ped),
+                                column_config={
+                                    "Cant.": st.column_config.NumberColumn("Cant.", format="%.0f"),
+                                    "Aislación (m²)": st.column_config.NumberColumn("Aislación (m²)", format="%.2f"),
+                                },
+                                use_container_width=True,
+                                hide_index=True,
+                            )
+                            st.caption(
+                                f"**Total superficie exterior para aislación:** {total_m2_ped:,.2f} m² "
+                                f"(con 10%–15% de holgura/traslape: {total_m2_ped * 1.10:,.1f} – {total_m2_ped * 1.15:,.1f} m²)."
+                            )
 
-                st.markdown("##### 🧊 Aislación Exterior Estimada por Ítem (m²)")
-                st.dataframe(
-                    pd.DataFrame(filas_aisl_ped),
-                    column_config={
-                        "Cant.": st.column_config.NumberColumn("Cant.", format="%.0f"),
-                        "Aislación (m²)": st.column_config.NumberColumn("Aislación (m²)", format="%.2f"),
-                    },
-                    use_container_width=True,
-                    hide_index=True,
-                )
-                st.caption(
-                    f"**Total superficie exterior para aislación:** {total_m2_ped:,.2f} m² "
-                    f"(con 10%–15% de holgura/traslape: {total_m2_ped * 1.10:,.1f} – {total_m2_ped * 1.15:,.1f} m²)."
-                )
-                            # ⚡ MODO SUPERVISORES: Visor HTML Ultrarrápido (Reemplaza el antiguo generador PDF)
-            import base64
-            import os
+                        # ⚡ MODO SUPERVISORES: Visor HTML Ultrarrápido
+                        import base64
+                        import os
 
-            def get_b64(ruta):
-                if not os.path.exists(ruta):
-                    ruta_base = os.path.splitext(ruta)[0]
-                    for ext in ['.jpg', '.JPG', '.png', '.PNG', '.jpeg', '.JPEG']:
-                        if os.path.exists(ruta_base + ext):
-                            ruta = ruta_base + ext
-                            break
-                if os.path.exists(ruta):
-                    with open(ruta, "rb") as f:
-                        ext = ruta.split('.')[-1].lower()
-                        mime = f"image/{ext}" if ext in ['png', 'jpg', 'jpeg'] else "image/jpeg"
-                        return f"data:{mime};base64,{base64.b64encode(f.read()).decode('utf-8')}"
-                return None
+                        def get_b64(ruta):
+                            if not os.path.exists(ruta):
+                                ruta_base = os.path.splitext(ruta)[0]
+                                for ext in ['.jpg', '.JPG', '.png', '.PNG', '.jpeg', '.JPEG']:
+                                    if os.path.exists(ruta_base + ext):
+                                        ruta = ruta_base + ext
+                                        break
+                            if os.path.exists(ruta):
+                                with open(ruta, "rb") as f:
+                                    ext = ruta.split('.')[-1].lower()
+                                    mime = f"image/{ext}" if ext in ['png', 'jpg', 'jpeg'] else "image/jpeg"
+                                    return f"data:{mime};base64,{base64.b64encode(f.read()).decode('utf-8')}"
+                            return None
 
-            src_logo = get_b64("firma_timbre/termofriocopecflux.png")
-            src_iso = get_b64("firma_timbre/tfiso.JPG")
+                        src_logo = get_b64("firma_timbre/termofriocopecflux.png")
+                        src_iso = get_b64("firma_timbre/tfiso.JPG")
 
-            html_logo = f'<img src="{src_logo}" style="height: 60px;">' if src_logo else '<h1 style="color:#1a4a75; margin:0;">TERMOFRIO SPA</h1>'
-            html_iso = f'<img src="{src_iso}" style="height: 60px;">' if src_iso else ''
+                        html_logo = f'<img src="{src_logo}" style="height: 60px;">' if src_logo else '<h1 style="color:#1a4a75; margin:0;">TERMOFRIO SPA</h1>'
+                        html_iso = f'<img src="{src_iso}" style="height: 60px;">' if src_iso else ''
 
-            # -----------------------------------------------------
-                    # NUEVO BLOQUE: Visor Comprobante del Cliente
-                    # ------------------------------------------------------
-            filas_html = ""
-            suma_kilos_cliente = 0.0
-            material_cliente = "No especificado"
+                        filas_html = ""
+                        suma_kilos_cliente = 0.0
+                        material_cliente = "No especificado"
 
-            df_items_raw = pd.read_sql(f"SELECT * FROM items_pedido WHERE pedido_id={id_ver}", conn)
+                        if not df_items_raw.empty:
+                            if 'material' in df_items_raw.columns:
+                                material_cliente = str(df_items_raw.iloc[0].get('material', 'Galvanizado')).strip()
+                                if material_cliente in ['nan', 'None', '']:
+                                    material_cliente = 'Galvanizado'
 
-            if not df_items_raw.empty:
-                if 'material' in df_items_raw.columns:
-                    material_cliente = str(df_items_raw.iloc[0].get('material', 'Galvanizado')).strip()
-                    if material_cliente in ['nan', 'None', '']: material_cliente = 'Galvanizado'
+                            for _, row in df_items_raw.iterrows():
+                                desc = str(row.get('descripcion', '')).replace('nan', '')
+                                det = str(row.get('detalles', '')).replace('nan', '')
+                                try:
+                                    peso_val = float(row.get('peso_total', 0))
+                                except Exception:
+                                    peso_val = 0.0
+                                suma_kilos_cliente += peso_val
 
-                for _, row in df_items_raw.iterrows():
-                    desc = str(row.get('descripcion', '')).replace('nan', '')
-                    det = str(row.get('detalles', '')).replace('nan', '')
-                    
-                    try: peso_val = float(row.get('peso_total', 0))
-                    except: peso_val = 0.0
-                    suma_kilos_cliente += peso_val
+                                filas_html += f"""
+                                <tr>
+                                    <td style="padding: 8px; border: 1px solid #ddd; text-align: center;">{row.get('item_numero', '')}</td>
+                                    <td style="padding: 8px; border: 1px solid #ddd;">{desc}</td>
+                                    <td style="padding: 8px; border: 1px solid #ddd; text-align: center;">{row.get('cantidad', '')}</td>
+                                    <td style="padding: 8px; border: 1px solid #ddd;">{det}</td>
+                                    <td style="padding: 8px; border: 1px solid #ddd; text-align: center;">{peso_val:.2f}</td>
+                                </tr>
+                                """
 
-                    filas_html += f"""
-                    <tr>
-                        <td style="padding: 8px; border: 1px solid #ddd; text-align: center;">{row.get('item_numero', '')}</td>
-                        <td style="padding: 8px; border: 1px solid #ddd;">{desc}</td>
-                        <td style="padding: 8px; border: 1px solid #ddd; text-align: center;">{row.get('cantidad', '')}</td>
-                        <td style="padding: 8px; border: 1px solid #ddd;">{det}</td>
-                        <td style="padding: 8px; border: 1px solid #ddd; text-align: center;">{peso_val:.2f}</td>
-                    </tr>
-                    """
-            
-            # Aislación y comentarios
-            fuente_cli = str(fila_ped.get('fuente', '')).lower()
-            extras_cli = []
-            if "aislación" in fuente_cli or "aislacion" in fuente_cli: extras_cli.append("Aislación Interior")
-            if "forro" in fuente_cli: extras_cli.append("Forro Metálico")
-            str_extras_cli = " | ".join(extras_cli) if extras_cli else "Ninguno"
+                        fuente_cli = str(fila_ped.get('fuente', '')).lower()
+                        extras_cli = []
+                        if "aislación" in fuente_cli or "aislacion" in fuente_cli:
+                            extras_cli.append("Aislación Interior")
+                        if "forro" in fuente_cli:
+                            extras_cli.append("Forro Metálico")
+                        str_extras_cli = " | ".join(extras_cli) if extras_cli else "Ninguno"
 
-            obs_cli = str(fila_ped.get('observaciones', '')).strip()
-            if obs_cli in ['nan', 'None', '']: obs_cli = "Sin observaciones adicionales."
+                        obs_cli = str(fila_ped.get('observaciones', '')).strip()
+                        if obs_cli in ['nan', 'None', '']:
+                            obs_cli = "Sin observaciones adicionales."
 
-            # Procesamiento de observaciones y MEN para el comprobante
-            obs_cli = str(fila_ped.get('observaciones', '')).strip()
-            if obs_cli in ['nan', 'None', '']: 
-                obs_cli = "Sin observaciones adicionales."
-            
-            men_cli = str(fila_ped.get('men', '')).strip()
-            if men_cli in ['nan', 'None', '']: 
-                men_cli = "No especificado"
+                        men_cli = str(fila_ped.get('men', '')).strip()
+                        if men_cli in ['nan', 'None', '']:
+                            men_cli = "No especificado"
 
-            num_ped_limpio = str(fila_ped['num_pedido']).strip().upper().replace("OT-", "").replace("OT", "")
-            obra_limpia = str(fila_ped['obra_codigo']).replace('/', '-').replace('\\', '-')
-            titulo_pdf = f"Comprobante OT-{num_ped_limpio} {obra_limpia}"
+                        num_ped_limpio = str(fila_ped['num_pedido']).strip().upper().replace("OT-", "").replace("OT", "")
+                        obra_limpia = str(fila_ped['obra_codigo']).replace('/', '-').replace('\\', '-')
+                        titulo_pdf = f"Comprobante OT-{num_ped_limpio} {obra_limpia}"
 
-            html_cliente = f"""
-            <!DOCTYPE html>
-            <html>
-            <head>
-                <meta charset="UTF-8">
-                <title>{titulo_pdf}</title>
-                <style>
-                    body {{ font-family: Arial, sans-serif; padding: 20px; max-width: 900px; margin: auto; }}
-                    @media print {{
-                        .no-imprimir {{ display: none !important; }}
-                        @page {{ margin: 0.5cm; }}
-                    }}
-                    .btn-magico {{ background-color: #1a4a75; color: white; padding: 15px 30px; border: none; border-radius: 8px; font-size: 18px; cursor: pointer; transition: 0.3s; box-shadow: 0 4px 6px rgba(0,0,0,0.1); }}
-                    .btn-magico:hover {{ background-color: #123555; }}
-                    table {{ width: 100%; border-collapse: collapse; margin-top: 20px; font-size: 14px; }}
-                    th {{ background-color: #1a4a75; color: white; padding: 10px; border: 1px solid #ddd; }}
-                    .header-container {{ display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px; }}
-                    .header-center {{ flex: 2; text-align: center; }}
-                    .header-side {{ flex: 1; }}
-                    .header-right {{ text-align: right; }}
-                </style>
-            </head>
-            <body>
-                <div class="no-imprimir" style="text-align: center; margin-bottom: 30px; background-color: #f0f2f6; padding: 20px; border-radius: 10px;">
-                    <h3 style="margin-top:0; color:#333;">📄 Visor de Solicitud de Pedido</h3>
-                    <p style="color:#666;">Haz clic abajo para guardar tu respaldo definitivo.</p>
-                    <button class="btn-magico" onclick="window.print()">🖨️ Guardar como PDF / Imprimir</button>
-                </div>
+                        html_cliente = f"""
+                        <!DOCTYPE html>
+                        <html>
+                        <head>
+                            <meta charset="UTF-8">
+                            <title>{titulo_pdf}</title>
+                            <style>
+                                body {{ font-family: Arial, sans-serif; padding: 20px; max-width: 900px; margin: auto; }}
+                                @media print {{
+                                    .no-imprimir {{ display: none !important; }}
+                                    @page {{ margin: 0.5cm; }}
+                                }}
+                                .btn-magico {{ background-color: #1a4a75; color: white; padding: 15px 30px; border: none; border-radius: 8px; font-size: 18px; cursor: pointer; transition: 0.3s; box-shadow: 0 4px 6px rgba(0,0,0,0.1); }}
+                                .btn-magico:hover {{ background-color: #123555; }}
+                                table {{ width: 100%; border-collapse: collapse; margin-top: 20px; font-size: 14px; }}
+                                th {{ background-color: #1a4a75; color: white; padding: 10px; border: 1px solid #ddd; }}
+                                .header-container {{ display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px; }}
+                                .header-center {{ flex: 2; text-align: center; }}
+                                .header-side {{ flex: 1; }}
+                                .header-right {{ text-align: right; }}
+                            </style>
+                        </head>
+                        <body>
+                            <div class="no-imprimir" style="text-align: center; margin-bottom: 30px; background-color: #f0f2f6; padding: 20px; border-radius: 10px;">
+                                <h3 style="margin-top:0; color:#333;">📄 Visor de Solicitud de Pedido</h3>
+                                <p style="color:#666;">Haz clic abajo para guardar tu respaldo definitivo.</p>
+                                <button class="btn-magico" onclick="window.print()">🖨️ Guardar como PDF / Imprimir</button>
+                            </div>
 
-                <div id="documento-oficial">
-                    <div class="header-container">
-                        <div class="header-side">{html_logo}</div>
-                        <div class="header-center">
-                            <h3 style="color: #555; margin: 0;">Comprobante de Solicitud de Pedido</h3>
-                            <p style="margin: 5px 0 0 0; color: #777;">Copia Supervisor / Cliente</p>
-                        </div>
-                        <div class="header-side header-right">{html_iso}</div>
-                    </div>
-                    
-                    <hr style="border: 1px solid #ccc; margin: 20px 0;">
+                            <div id="documento-oficial">
+                                <div class="header-container">
+                                    <div class="header-side">{html_logo}</div>
+                                    <div class="header-center">
+                                        <h3 style="color: #555; margin: 0;">Comprobante de Solicitud de Pedido</h3>
+                                        <p style="margin: 5px 0 0 0; color: #777;">Copia Supervisor / Cliente</p>
+                                    </div>
+                                    <div class="header-side header-right">{html_iso}</div>
+                                </div>
+                                
+                                <hr style="border: 1px solid #ccc; margin: 20px 0;">
 
-                        <tr>
-                            <td colspan="2" style="border:none; padding-top: 8px;">
-                                <strong>MEN:</strong> {men_cli}
-                            </td>
-                        </tr>
+                                <table style="width: 100%; margin-bottom: 20px; font-size: 16px; border:none;">
+                                    <tr>
+                                        <td style="border:none;"><strong>Pedido N°:</strong> {fila_ped['num_pedido']}</td>
+                                        <td style="border:none; text-align: right; color: #1a4a75;"><strong>Kg Estimados Totales:</strong> {suma_kilos_cliente:.2f} Kg</td>
+                                    </tr>
+                                    <tr>
+                                        <td style="border:none; padding-top: 10px;"><strong>Obra:</strong> {fila_ped['obra_codigo']}</td>
+                                        <td style="border:none; padding-top: 10px; text-align: right;"><strong>Solicitante:</strong> {fila_ped.get('quien_envia', 'N/A')}</td>
+                                    </tr>
+                                    <tr>
+                                        <td colspan="2" style="border:none; padding-top: 8px;">
+                                            <strong>MEN:</strong> {men_cli}
+                                        </td>
+                                    </tr>
+                                    <tr>
+                                        <td colspan="2" style="border:none; padding-top: 15px; border-top: 1px dashed #ccc; margin-top: 15px;">
+                                            <strong>Material Principal:</strong> {material_cliente} &nbsp;&nbsp;|&nbsp;&nbsp; <strong>Condición Extra:</strong> <span style="color:#e74c3c; font-weight:bold;">{str_extras_cli}</span>
+                                        </td>
+                                    </tr>
+                                    <tr>
+                                        <td colspan="2" style="border:none; padding-top: 10px;">
+                                            <strong>Comentarios del Pedido:</strong> {obs_cli}
+                                        </td>
+                                    </tr>
+                                </table>
+                                
+                                <table>
+                                    <thead>
+                                        <tr>
+                                            <th>Ítem</th>
+                                            <th>Descripción</th>
+                                            <th>Cant.</th>
+                                            <th>Dimensiones / Detalles</th>
+                                            <th>Peso (Kg)</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        {filas_html}
+                                    </tbody>
+                                </table>
+                                <br><br>
+                                <div style="text-align: center; margin-top: 50px;">
+                                    <p>_____________________________________</p>
+                                    <p style="color: #555; font-weight: bold;">Firma Solicitante / V°B°</p>
+                                </div>
+                            </div>
+                        </body>
+                        </html>
+                        """
 
-                    <table style="width: 100%; margin-bottom: 20px; font-size: 16px; border:none;">
-                        <tr>
-                            <td style="border:none;"><strong>Pedido N°:</strong> {fila_ped['num_pedido']}</td>
-                            <td style="border:none; text-align: right; color: #1a4a75;"><strong>Kg Estimados Totales:</strong> {suma_kilos_cliente:.2f} Kg</td>
-                        </tr>
-                        <tr>
-                            <td style="border:none; padding-top: 10px;"><strong>Obra:</strong> {fila_ped['obra_codigo']}</td>
-                            <td style="border:none; padding-top: 10px; text-align: right;"><strong>Solicitante:</strong> {fila_ped.get('quien_envia', 'N/A')}</td>
-                        </tr>
-                        <tr>
-                            <td colspan="2" style="border:none; padding-top: 15px; border-top: 1px dashed #ccc; margin-top: 15px;">
-                                <strong>Material Principal:</strong> {material_cliente} &nbsp;&nbsp;|&nbsp;&nbsp; <strong>Condición Extra:</strong> <span style="color:#e74c3c; font-weight:bold;">{str_extras_cli}</span>
-                            </td>
-                        </tr>
-                        <tr>
-                            <td colspan="2" style="border:none; padding-top: 10px;">
-                                <strong>Comentarios del Pedido:</strong> {obs_cli}
-                            </td>
-                        </tr>
-                    </table>
-                    
-                    <table>
-                        <thead>
-                            <tr>
-                                <th>Ítem</th>
-                                <th>Descripción</th>
-                                <th>Cant.</th>
-                                <th>Dimensiones / Detalles</th>
-                                <th>Peso (Kg)</th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            {filas_html}
-                        </tbody>
-                    </table>
-                    <br><br>
-                    <div style="text-align: center; margin-top: 50px;">
-                        <p>_____________________________________</p>
-                        <p style="color: #555; font-weight: bold;">Firma Solicitante / V°B°</p>
-                    </div>
-                </div>
-            </body>
-            </html>
-            """
-
-            st.download_button(
-                label="⬇️ Descargar Visor del Comprobante",
-                data=html_cliente,
-                file_name=f"{titulo_pdf}.html",
-                mime="text/html",
-                type="primary",
-                use_container_width=True
-            )
-            st.caption("💡 Haz clic para descargar el archivo. Luego ábrelo y presiona el botón azul para guardarlo como PDF.")
+                        st.download_button(
+                            label="⬇️ Descargar Visor del Comprobante",
+                            data=html_cliente,
+                            file_name=f"{titulo_pdf}.html",
+                            mime="text/html",
+                            type="primary",
+                            use_container_width=True
+                        )
+                        st.caption("💡 Haz clic para descargar el archivo. Luego ábrelo y presiona el botón azul para guardarlo como PDF.")
                 
-            df_pendientes = df_mis_pedidos[df_mis_pedidos['Estado'] == 'Pendiente'].copy()
-            if not df_pendientes.empty:
-                st.divider()
-                st.markdown("#### 🗑️ Anular Pedido")
-                col_del1, col_del2 = st.columns([3, 1])
-                with col_del1:
-                    # Creamos la columna con guion bajo asegurando que coincida
-                    df_pendientes['display_name'] = "Pedido Nº " + df_pendientes['num_pedido'].astype(str) + " / Obra: " + df_pendientes['Obra'].astype(str)
-                    pedido_a_borrar = st.selectbox("Selecciona el pedido a anular:", df_pendientes['display_name'])
-                with col_del2:
-                    st.markdown("<br>", unsafe_allow_html=True)
-                    if st.button("🚫 Anular Seleccionado", type="primary"):
-                        id_borrar = df_pendientes[df_pendientes['display_name'] == pedido_a_borrar].iloc[0]['id']
-                        cursor = conn.cursor()
-                        cursor.execute("DELETE FROM items_pedido WHERE pedido_id = ?", (int(id_borrar),))
-                        cursor.execute("DELETE FROM pedidos WHERE id = ?", (int(id_borrar),))
-                        conn.commit()
-                        st.success("¡Pedido anulado con éxito!")
-                        st.rerun()
-            else: st.info("Aún no tienes pedidos registrados.")
+                df_pendientes = df_mis_pedidos[df_mis_pedidos['Estado'] == 'Pendiente'].copy()
+                if not df_pendientes.empty:
+                    st.divider()
+                    st.markdown("#### 🗑️ Anular Pedido")
+                    col_del1, col_del2 = st.columns([3, 1])
+                    with col_del1:
+                        df_pendientes['display_name'] = "Pedido Nº " + df_pendientes['num_pedido'].astype(str) + " / Obra: " + df_pendientes['Obra'].astype(str)
+                        pedido_a_borrar = st.selectbox("Selecciona el pedido a anular:", df_pendientes['display_name'])
+                    with col_del2:
+                        st.markdown("<br>", unsafe_allow_html=True)
+                        if st.button("🚫 Anular Seleccionado", type="primary"):
+                            id_borrar = df_pendientes[df_pendientes['display_name'] == pedido_a_borrar].iloc[0]['id']
+                            cursor = conn.cursor()
+                            cursor.execute("DELETE FROM items_pedido WHERE pedido_id = ?", (int(id_borrar),))
+                            cursor.execute("DELETE FROM pedidos WHERE id = ?", (int(id_borrar),))
+                            conn.commit()
+                            st.success("¡Pedido anulado con éxito!")
+                            st.rerun()
+            else:
+                st.info("Aún no tienes pedidos registrados.")
             conn.close()
-        except Exception as e: st.error(f"Error: {e}")
+        except Exception as e:
+            st.error(f"Error: {e}")
             
     with tab_nuevo_pedido:
         st.header("Ingresar Requerimientos")
