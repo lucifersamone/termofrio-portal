@@ -28,6 +28,28 @@ st.set_page_config(
 import math
 from typing import List, Dict, Any
 
+import re
+
+def extraer_medidas_cm(texto_spec: str):
+    texto = str(texto_spec or "")
+    m_a = re.search(r"\bA\s*:\s*(\d+(?:[.,]\d+)?)", texto, re.IGNORECASE)
+    m_b = re.search(r"\bB\s*:\s*(\d+(?:[.,]\d+)?)", texto, re.IGNORECASE)
+    m_h = re.search(r"\bH\s*:\s*(\d+(?:[.,]\d+)?)", texto, re.IGNORECASE)
+
+    def _f(m):
+        return float(m.group(1).replace(",", ".")) if m else 0.0
+
+    # Si no dice A:/B:/H:, toma los primeros números en orden (ancho, alto, largo)
+    if not (m_a or m_b or m_h):
+        nums = [float(x.replace(",", ".")) for x in re.findall(r"\d+(?:[.,]\d+)?", texto)]
+        return (
+            nums[0] if len(nums) > 0 else 0.0,
+            nums[1] if len(nums) > 1 else 0.0,
+            nums[2] if len(nums) > 2 else 0.0,
+        )
+
+    return _f(m_a), _f(m_b), _f(m_h)
+
 def calcular_superficie_item_m2(item: Dict[str, Any]) -> float:
     """Calcula superficie exterior aproximada (m²) de una pieza para aislación."""
     tipo = str(item.get('tipo', item.get('Descripción', item.get('descripcion', '')))).upper().strip()
@@ -1010,6 +1032,79 @@ if st.session_state.rol == "cliente":
                                 'item_numero': 'Ítem', 'descripcion': 'Pieza', 'detalles': 'Especificaciones', 'cantidad': 'Cant.', 'espesor': 'Esp. (mm)', 'peso_total': 'Kg Est.'
                             })
                             st.dataframe(df_items_display, use_container_width=True, hide_index=True)
+                            items_para_calculo = []
+        filas_aisl_ped = []
+        total_m2_ped = 0.0
+
+        for idx, row in enumerate(df_items_raw.to_dict(orient="records"), start=1):
+            pieza = str(row.get("descripcion") or "Pieza").strip()
+            spec = str(row.get("detalles") or "").strip()
+            cant = int(float(row.get("cantidad") or 1))
+            num_item = row.get("item_numero") or idx
+
+            a_cm = float(row.get("ancho_cm") or 0.0)
+            b_cm = float(row.get("alto_cm") or 0.0)
+            h_cm = float(row.get("largo_cm") or 0.0)
+            if a_cm == 0.0 and b_cm == 0.0 and h_cm == 0.0:
+                a_cm, b_cm, h_cm = extraer_medidas_cm(spec)
+
+            item_dict = {
+                "item_num": num_item,
+                "tipo": pieza,
+                "Descripción": pieza,
+                "Detalles/Medidas": spec,
+                "ancho_cm": a_cm,
+                "alto_cm": b_cm,
+                "largo_cm": h_cm,
+                "cantidad": cant,
+                "Cantidad": cant,
+            }
+            items_para_calculo.append(item_dict)
+
+            m2_item = calcular_superficie_item_m2(item_dict)
+            total_m2_ped += m2_item
+            filas_aisl_ped.append({
+                "Ítem": num_item,
+                "Descripción": pieza,
+                "Medidas": spec,
+                "Cant.": cant,
+                "Aislación (m²)": m2_item,
+            })
+
+            res_mont_ped = calcular_materiales_montaje(items_para_calculo)
+            with st.expander("📦 Materiales de Montaje Estimados (Kit Terreno SMACNA)", expanded=False):
+                res_p = res_mont_ped["resumen_linea"]
+                st.info(
+                    f"**Línea de Montaje:** {res_p['total_piezas']} piezas en total | "
+                    f"{res_p['juntas_estimadas']} juntas TDF de acople | "
+                    f"{res_p['trapecios_soporte']} trapecios de soportería estimados."
+                )
+                st.dataframe(
+                    pd.DataFrame(res_mont_ped["materiales"]),
+                    column_config={
+                        "item": "Material",
+                        "cantidad": st.column_config.NumberColumn("Cantidad", format="%.1f"),
+                        "unidad": "Unidad",
+                        "especificacion": "Especificación Técnica / Norma",
+                    },
+                    use_container_width=True,
+                    hide_index=True,
+                )
+
+            st.markdown("##### 🧊 Aislación Exterior Estimada por Ítem (m²)")
+            st.dataframe(
+                pd.DataFrame(filas_aisl_ped),
+                column_config={
+                    "Cant.": st.column_config.NumberColumn("Cant.", format="%.0f"),
+                    "Aislación (m²)": st.column_config.NumberColumn("Aislación (m²)", format="%.2f"),
+                },
+                use_container_width=True,
+                hide_index=True,
+            )
+            st.caption(
+                f"**Total superficie exterior para aislación:** {total_m2_ped:,.2f} m² "
+                f"(con 10%–15% de holgura/traslape: {total_m2_ped * 1.10:,.1f} – {total_m2_ped * 1.15:,.1f} m²)."
+            )
                             # ⚡ MODO SUPERVISORES: Visor HTML Ultrarrápido (Reemplaza el antiguo generador PDF)
             import base64
             import os
