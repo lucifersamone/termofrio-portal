@@ -28,6 +28,32 @@ st.set_page_config(
 import math
 from typing import List, Dict, Any
 
+def calcular_superficie_item_m2(item: Dict[str, Any]) -> float:
+    """Calcula superficie exterior aproximada (m²) de una pieza para aislación."""
+    tipo = str(item.get('tipo', item.get('Descripción', item.get('descripcion', '')))).upper().strip()
+    cant = max(1, int(float(item.get('cantidad', item.get('Cantidad', 1)) or 1)))
+    ancho_m = float(item.get('ancho_cm', 0.0) or 0.0) / 100.0
+    alto_m = float(item.get('alto_cm', 0.0) or 0.0) / 100.0
+    largo_m = float(item.get('largo_cm', 0.0) or 0.0) / 100.0
+
+    perimetro_m = 2.0 * (ancho_m + alto_m)
+    area_seccion_m2 = ancho_m * alto_m
+
+    if 'RECT' in tipo:
+        area_unit = perimetro_m * max(largo_m, 0.0)
+    elif 'TAPA' in tipo:
+        area_unit = area_seccion_m2
+    elif any(k in tipo for k in ['PANTALON', 'BIFURCACION', 'DERIVACION', 'TE']):
+        # Aproximación de desarrollo para bifurcaciones/derivaciones
+        desarrollo_m = max(largo_m, max(ancho_m, alto_m) * 1.2 + 0.3)
+        area_unit = perimetro_m * desarrollo_m * 1.15
+    else:
+        # Codos, reducciones, transiciones u otros accesorios
+        desarrollo_m = max(largo_m, max(ancho_m, alto_m) + 0.25)
+        area_unit = perimetro_m * desarrollo_m
+
+    return round(area_unit * cant, 2)
+
 def calcular_espesor_por_presion(max_mm: float, presion_sel: str) -> float:
     """Devuelve solo el espesor nominal (mm) según Tabla 4P y la presión seleccionada."""
     if "(B1)" in presion_sel:
@@ -144,7 +170,7 @@ def calcular_materiales_montaje(
             {"item": "Esquineros / Tacos TDF", "cantidad": juntas_tdf * 8, "unidad": "un", "especificacion": "Acero galvanizado estándar T-25b (8 por junta TDF)"},
             {"item": "Pernos Coche 3/8\" x 1\" c/tuerca", "cantidad": juntas_tdf * 4, "unidad": "un", "especificacion": "Grado 2 galvanizado (4 por junta TDF)"},
             {"item": "Grapas / Clips TDF (Cleats)", "cantidad": max(grapas_totales, juntas_tdf * 4), "unidad": "un", "especificacion": "L=150 mm (según perímetro SMACNA)"},
-            {"item": "Cinta Sellante (Gasket)", "cantidad": metros_gasket, "unidad": "m", "especificacion": "Espuma celda cerrada / Butilo 3/16\" x 1/2\""}
+            {"item": "Burlete de Goma", "cantidad": metros_gasket, "unidad": "m", "especificacion": "Espuma celda cerrada / Butilo 3/16\" x 1/2\""}
         ])
 
     # 2. Insumos exclusivos de Balleta / Corredera (solo aparecen si hay piezas Balleta)
@@ -163,7 +189,7 @@ def calcular_materiales_montaje(
 
     materiales.extend([
         {"item": "Tacos de Expansión (Drop-in 3/8\")", "cantidad": trapecios_totales * 2, "unidad": "un", "especificacion": "Fijación a losa de hormigón para trapecio"},
-        {"item": "Varilla Roscada 3/8\"", "cantidad": trapecios_totales * 2, "unidad": "un (tiras 1m)", "especificacion": "ASTM A36 galvanizada (2 por soporte trapecio)"},
+        {"item": "Esparrago 3/8\"", "cantidad": trapecios_totales * 2, "unidad": "un (tiras 1m)", "especificacion": "ASTM A36 galvanizada (2 por soporte trapecio)"},
         {"item": "Tuercas y Golillas 3/8\"", "cantidad": trapecios_totales * 4, "unidad": "juegos", "especificacion": "Nivelación y fijación trapecios"}
     ])
 
@@ -1566,6 +1592,35 @@ if st.session_state.rol == "cliente":
                     },
                     use_container_width=True,
                     hide_index=True
+                )
+
+            filas_aisl = []
+            total_m2_aisl = 0.0
+            for idx, item in enumerate(st.session_state.carrito_admin, start=1):
+                m2_item = calcular_superficie_item_m2(item)
+                total_m2_aisl += m2_item
+                filas_aisl.append({
+                    "Ítem": item.get("item_num", idx),
+                    "Descripción": item.get("Descripción", item.get("tipo", "Pieza")),
+                    "Medidas": item.get("Detalles/Medidas", ""),
+                    "Cantidad": item.get("Cantidad", item.get("cantidad", 1)),
+                    "Aislación (m²)": m2_item,
+                })
+
+            if filas_aisl:
+                st.markdown("##### 🧊 Aislación Exterior Estimada por Ítem (m²)")
+                st.dataframe(
+                    pd.DataFrame(filas_aisl),
+                    column_config={
+                        "Cantidad": st.column_config.NumberColumn("Cant.", format="%.0f"),
+                        "Aislación (m²)": st.column_config.NumberColumn("Aislación (m²)", format="%.2f"),
+                    },
+                    use_container_width=True,
+                    hide_index=True
+                )
+                st.caption(
+                    f"**Total superficie exterior para aislación:** {total_m2_aisl:,.2f} m² "
+                    f"(con 10%–15% de holgura/traslape: {total_m2_aisl * 1.10:,.1f} – {total_m2_aisl * 1.15:,.1f} m²)."
                 )
 
             st.markdown("#### 📝 Información Adicional")
