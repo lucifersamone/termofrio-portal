@@ -1596,7 +1596,7 @@ if st.session_state.rol == "cliente":
 
             filas_aisl = []
             total_m2_aisl = 0.0
-            for idx, item in enumerate(st.session_state.carrito_admin, start=1):
+            for idx, item in enumerate(st.session_state.carrito_cliente, start=1):
                 m2_item = calcular_superficie_item_m2(item)
                 total_m2_aisl += m2_item
                 filas_aisl.append({
