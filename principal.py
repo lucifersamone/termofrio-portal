@@ -1111,9 +1111,51 @@ if st.session_state.rol == "cliente":
                                 use_container_width=True,
                                 hide_index=True,
                             )
-                            st.caption(
-                                f"**Total superficie exterior para aislación:** {total_m2_ped:,.2f} m² "
-                                f"(con 10%–15% de holgura/traslape: {total_m2_ped * 1.10:,.1f} – {total_m2_ped * 1.15:,.1f} m²)."
+                            m2_val = total_m2_ped
+                            m2_min_pedir = m2_val * 1.10
+                            m2_max_pedir = m2_val * 1.15
+
+                            st.markdown(
+                                f"""
+                                <div style="
+                                    background: linear-gradient(135deg, #eef6ff 0%, #dbeafe 100%);
+                                    border: 1px solid #bfdbfe;
+                                    border-left: 5px solid #1a4a75;
+                                    border-radius: 10px;
+                                    padding: 14px 18px;
+                                    margin: 10px 0 14px 0;
+                                    display: flex;
+                                    flex-wrap: wrap;
+                                    align-items: center;
+                                    justify-content: space-between;
+                                    gap: 12px;
+                                    box-shadow: 0 2px 6px rgba(26, 74, 117, 0.08);
+                                ">
+                                    <div>
+                                        <div style="font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.5px; color: #1e40af;">
+                                            🧊 Total Superficie Exterior para Aislación
+                                        </div>
+                                        <div style="font-size: 24px; font-weight: 800; color: #0f172a; line-height: 1.2; margin-top: 2px;">
+                                            {m2_val:,.2f} m²
+                                        </div>
+                                    </div>
+                                    <div style="
+                                        background-color: #1a4a75;
+                                        color: #ffffff;
+                                        padding: 10px 16px;
+                                        border-radius: 8px;
+                                        text-align: right;
+                                    ">
+                                        <div style="font-size: 11px; text-transform: uppercase; letter-spacing: 0.4px; opacity: 0.9;">
+                                            Sugerido a pedir (10%–15% traslape/holgura)
+                                        </div>
+                                        <div style="font-size: 20px; font-weight: 800; margin-top: 2px;">
+                                            {m2_min_pedir:,.1f} – {m2_max_pedir:,.1f} m²
+                                        </div>
+                                    </div>
+                                </div>
+                                """,
+                                unsafe_allow_html=True,
                             )
 
                         # ⚡ MODO SUPERVISORES: Visor HTML Ultrarrápido
