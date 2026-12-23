@@ -2063,16 +2063,66 @@ with tabs_admin[0]:
                 
                 col_g1, col_g2 = st.columns(2)
                 with col_g1:
-                    st.markdown("##### 🏢 Kilos por Obra (Desglose)")
-                    df_obras = df_ped_filtrado.groupby('obra_codigo')['kg_reales'].sum().reset_index()
-                    chart_obras = alt.Chart(df_obras).mark_bar(cornerRadiusTopLeft=5, cornerRadiusTopRight=5).encode(
-                        x=alt.X('obra_codigo:N', title='Obra', sort='-y', axis=alt.Axis(labelAngle=-45)),
-                        y=alt.Y('kg_reales:Q', title='Kg Reales'),
-                        color=alt.Color('obra_codigo:N', legend=None, scale=alt.Scale(scheme='tableau10')), 
-                        tooltip=['obra_codigo', 'kg_reales']
-                    ).properties(height=350)
-                    text_obras = chart_obras.mark_text(align='center', baseline='bottom', dy=-5, fontSize=12, fontWeight='bold').encode(text=alt.Text('kg_reales:Q', format='.0f'))
-                    st.altair_chart((chart_obras + text_obras), use_container_width=True)
+                    with col_g1:
+                        st.markdown("##### 🏢 Kilos por Obra (Desglose)")
+                        ids_ped = df_ped_filtrado['id'].dropna().unique().tolist() if 'id' in df_ped_filtrado.columns else []
+
+                        if ids_ped:
+                            placeholders = ",".join(["?"] * len(ids_ped))
+                            df_mat_items = pd.read_sql(
+                                f"""
+                                SELECT pedido_id,
+                                    COALESCE(NULLIF(TRIM(material), ''), 'Galvanizado') AS material,
+                                    SUM(COALESCE(peso_total, 0)) AS peso_items
+                                FROM items_pedido
+                                WHERE pedido_id IN ({placeholders})
+                                GROUP BY pedido_id, material
+                                """,
+                                conn,
+                                params=ids_ped,
+                            )
+                        else:
+                            df_mat_items = pd.DataFrame(columns=["pedido_id", "material", "peso_items"])
+
+                        if not df_mat_items.empty and 'id' in df_ped_filtrado.columns:
+                            # Material principal por pedido (mayor peso en items_pedido)
+                            idx_max = df_mat_items.groupby("pedido_id")["peso_items"].idxmax()
+                            df_mat_ped = df_mat_items.loc[idx_max, ["pedido_id", "material"]]
+                            df_plot_g1 = df_ped_filtrado.merge(
+                                df_mat_ped, left_on="id", right_on="pedido_id", how="left"
+                            )
+                            df_plot_g1["material"] = df_plot_g1["material"].fillna("Galvanizado")
+                        else:
+                            df_plot_g1 = df_ped_filtrado.copy()
+                            df_plot_g1["material"] = "Galvanizado"
+
+                        df_obras = (
+                            df_plot_g1.groupby(["obra_codigo", "material"], as_index=False)["kg_reales"]
+                            .sum()
+                        )
+                        df_obras = df_obras[df_obras["kg_reales"] > 0]
+
+                        orden_obras = (
+                            df_obras.groupby("obra_codigo")["kg_reales"]
+                            .sum()
+                            .sort_values(ascending=False)
+                            .index.tolist()
+                        )
+
+                        base_obras = alt.Chart(df_obras).encode(
+                            x=alt.X("obra_codigo:N", title="Obra", sort=orden_obras, axis=alt.Axis(labelAngle=-45)),
+                            xOffset=alt.XOffset("material:N"),
+                            y=alt.Y("kg_reales:Q", title="Kg Reales"),
+                            color=alt.Color("material:N", title="Material"),
+                            tooltip=["obra_codigo", "material", alt.Tooltip("kg_reales:Q", format=",.1f")],
+                        )
+
+                        chart_obras = base_obras.mark_bar(cornerRadiusTopLeft=5, cornerRadiusTopRight=5)
+                        text_obras = base_obras.mark_text(
+                            align="center", baseline="bottom", dy=-5, fontSize=11, fontWeight="bold"
+                        ).encode(text=alt.Text("kg_reales:Q", format=".0f"))
+
+                        st.altair_chart((chart_obras + text_obras).properties(height=350), use_container_width=True)
                     
                 with col_g2:
                     st.markdown("##### 📈 Evolución Diaria de Entrega")
