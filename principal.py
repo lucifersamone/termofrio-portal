@@ -2085,23 +2085,37 @@ with tabs_admin[0]:
                                 params=ids_ped,
                             )
                         finally:
-                            conn_g.close()
+                                conn_g.close()
 
-                    if not df_mat_items.empty and 'id' in df_ped_filtrado.columns:
-                        idx_max = df_mat_items.groupby("pedido_id")["peso_items"].idxmax()
-                        df_mat_ped = df_mat_items.loc[idx_max, ["pedido_id", "material"]]
-                        df_plot_g1 = df_ped_filtrado.merge(
-                            df_mat_ped, left_on="id", right_on="pedido_id", how="left"
+                        if not df_mat_items.empty and 'id' in df_ped_filtrado.columns:
+                            df_mat_items["peso_items"] = pd.to_numeric(
+                                df_mat_items["peso_items"], errors="coerce"
+                            ).fillna(0.0)
+                            df_mat_items["material"] = (
+                                df_mat_items["material"]
+                                .fillna("Galvanizado")
+                                .astype(str)
+                                .str.strip()
+                                .replace("", "Galvanizado")
+                            )
+
+                            df_mat_ped = (
+                                df_mat_items.sort_values("peso_items", ascending=False)
+                                .drop_duplicates(subset=["pedido_id"], keep="first")[["pedido_id", "material"]]
+                            )
+
+                            df_plot_g1 = df_ped_filtrado.merge(
+                                df_mat_ped, left_on="id", right_on="pedido_id", how="left"
+                            )
+                            df_plot_g1["material"] = df_plot_g1["material"].fillna("Galvanizado")
+                        else:
+                            df_plot_g1 = df_ped_filtrado.copy()
+                            df_plot_g1["material"] = "Galvanizado"
+
+                        df_obras = (
+                            df_plot_g1.groupby(["obra_codigo", "material"], as_index=False)["kg_reales"]
+                            .sum()
                         )
-                        df_plot_g1["material"] = df_plot_g1["material"].fillna("Galvanizado")
-                    else:
-                        df_plot_g1 = df_ped_filtrado.copy()
-                        df_plot_g1["material"] = "Galvanizado"
-
-                    df_obras = (
-                        df_plot_g1.groupby(["obra_codigo", "material"], as_index=False)["kg_reales"]
-                        .sum()
-                    )
                     df_obras = df_obras[df_obras["kg_reales"] > 0]
 
                     orden_obras = (
