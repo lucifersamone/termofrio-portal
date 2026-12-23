@@ -2170,6 +2170,12 @@ with tabs_admin[0]:
                         align="center", baseline="bottom", dy=-5, fontSize=11, fontWeight="bold"
                     ).encode(text=alt.Text("kg_reales:Q", format=".0f"))
 
+                    mask_ps = df_merge["obra_codigo"].astype(str).str.contains("PRICESMART", case=False, na=False)
+                    st.write("PriceSmart por material (prorrateado):",
+                                df_merge[mask_ps].groupby("material", as_index=False)[["kg_reales", "kg_material"]].sum())
+                    st.write("Items PriceSmart en BD:",
+                                df_mat_items[df_mat_items["pedido_id"].isin(df_ped_base[mask_ps]["id"])].groupby("material", as_index=False)["peso_items"].sum())
+
                     st.altair_chart((chart_obras + text_obras).properties(height=350), use_container_width=True)
                     
                 with col_g2:
