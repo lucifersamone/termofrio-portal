@@ -2063,11 +2063,14 @@ with tabs_admin[0]:
                 
                 col_g1, col_g2 = st.columns(2)
                 with col_g1:
-                    with col_g1:
-                        st.markdown("##### 🏢 Kilos por Obra (Desglose)")
-                        ids_ped = df_ped_filtrado['id'].dropna().unique().tolist() if 'id' in df_ped_filtrado.columns else []
+                
+                    st.markdown("##### 🏢 Kilos por Obra (Desglose)")
+                    ids_ped = df_ped_filtrado['id'].dropna().unique().tolist() if 'id' in df_ped_filtrado.columns else []
 
-                        if ids_ped:
+                    df_mat_items = pd.DataFrame(columns=["pedido_id", "material", "peso_items"])
+                    if ids_ped:
+                        conn_g = get_connection()
+                        try:
                             placeholders = ",".join(["?"] * len(ids_ped))
                             df_mat_items = pd.read_sql(
                                 f"""
@@ -2078,51 +2081,50 @@ with tabs_admin[0]:
                                 WHERE pedido_id IN ({placeholders})
                                 GROUP BY pedido_id, material
                                 """,
-                                conn,
+                                conn_g,
                                 params=ids_ped,
                             )
-                        else:
-                            df_mat_items = pd.DataFrame(columns=["pedido_id", "material", "peso_items"])
+                        finally:
+                            conn_g.close()
 
-                        if not df_mat_items.empty and 'id' in df_ped_filtrado.columns:
-                            # Material principal por pedido (mayor peso en items_pedido)
-                            idx_max = df_mat_items.groupby("pedido_id")["peso_items"].idxmax()
-                            df_mat_ped = df_mat_items.loc[idx_max, ["pedido_id", "material"]]
-                            df_plot_g1 = df_ped_filtrado.merge(
-                                df_mat_ped, left_on="id", right_on="pedido_id", how="left"
-                            )
-                            df_plot_g1["material"] = df_plot_g1["material"].fillna("Galvanizado")
-                        else:
-                            df_plot_g1 = df_ped_filtrado.copy()
-                            df_plot_g1["material"] = "Galvanizado"
-
-                        df_obras = (
-                            df_plot_g1.groupby(["obra_codigo", "material"], as_index=False)["kg_reales"]
-                            .sum()
+                    if not df_mat_items.empty and 'id' in df_ped_filtrado.columns:
+                        idx_max = df_mat_items.groupby("pedido_id")["peso_items"].idxmax()
+                        df_mat_ped = df_mat_items.loc[idx_max, ["pedido_id", "material"]]
+                        df_plot_g1 = df_ped_filtrado.merge(
+                            df_mat_ped, left_on="id", right_on="pedido_id", how="left"
                         )
-                        df_obras = df_obras[df_obras["kg_reales"] > 0]
+                        df_plot_g1["material"] = df_plot_g1["material"].fillna("Galvanizado")
+                    else:
+                        df_plot_g1 = df_ped_filtrado.copy()
+                        df_plot_g1["material"] = "Galvanizado"
 
-                        orden_obras = (
-                            df_obras.groupby("obra_codigo")["kg_reales"]
-                            .sum()
-                            .sort_values(ascending=False)
-                            .index.tolist()
-                        )
+                    df_obras = (
+                        df_plot_g1.groupby(["obra_codigo", "material"], as_index=False)["kg_reales"]
+                        .sum()
+                    )
+                    df_obras = df_obras[df_obras["kg_reales"] > 0]
 
-                        base_obras = alt.Chart(df_obras).encode(
-                            x=alt.X("obra_codigo:N", title="Obra", sort=orden_obras, axis=alt.Axis(labelAngle=-45)),
-                            xOffset=alt.XOffset("material:N"),
-                            y=alt.Y("kg_reales:Q", title="Kg Reales"),
-                            color=alt.Color("material:N", title="Material"),
-                            tooltip=["obra_codigo", "material", alt.Tooltip("kg_reales:Q", format=",.1f")],
-                        )
+                    orden_obras = (
+                        df_obras.groupby("obra_codigo")["kg_reales"]
+                        .sum()
+                        .sort_values(ascending=False)
+                        .index.tolist()
+                    )
 
-                        chart_obras = base_obras.mark_bar(cornerRadiusTopLeft=5, cornerRadiusTopRight=5)
-                        text_obras = base_obras.mark_text(
-                            align="center", baseline="bottom", dy=-5, fontSize=11, fontWeight="bold"
-                        ).encode(text=alt.Text("kg_reales:Q", format=".0f"))
+                    base_obras = alt.Chart(df_obras).encode(
+                        x=alt.X("obra_codigo:N", title="Obra", sort=orden_obras, axis=alt.Axis(labelAngle=-45)),
+                        xOffset=alt.XOffset("material:N"),
+                        y=alt.Y("kg_reales:Q", title="Kg Reales"),
+                        color=alt.Color("material:N", title="Material"),
+                        tooltip=["obra_codigo", "material", alt.Tooltip("kg_reales:Q", format=",.1f")],
+                    )
 
-                        st.altair_chart((chart_obras + text_obras).properties(height=350), use_container_width=True)
+                    chart_obras = base_obras.mark_bar(cornerRadiusTopLeft=5, cornerRadiusTopRight=5)
+                    text_obras = base_obras.mark_text(
+                        align="center", baseline="bottom", dy=-5, fontSize=11, fontWeight="bold"
+                    ).encode(text=alt.Text("kg_reales:Q", format=".0f"))
+
+                    st.altair_chart((chart_obras + text_obras).properties(height=350), use_container_width=True)
                     
                 with col_g2:
                     st.markdown("##### 📈 Evolución Diaria de Entrega")
