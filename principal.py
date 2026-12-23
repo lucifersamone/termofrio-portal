@@ -2087,7 +2087,11 @@ with tabs_admin[0]:
                         finally:
                                 conn_g.close()
 
-                        if not df_mat_items.empty and 'id' in df_ped_filtrado.columns:
+                                df_ped_base = df_ped_filtrado.copy()
+                        df_ped_base["kg_reales"] = pd.to_numeric(df_ped_base["kg_reales"], errors="coerce").fillna(0.0)
+                        df_ped_base = df_ped_base[df_ped_base["kg_reales"] > 0]
+
+                        if not df_mat_items.empty and "id" in df_ped_base.columns:
                             df_mat_items["peso_items"] = pd.to_numeric(
                                 df_mat_items["peso_items"], errors="coerce"
                             ).fillna(0.0)
@@ -2096,27 +2100,55 @@ with tabs_admin[0]:
                                 .fillna("Galvanizado")
                                 .astype(str)
                                 .str.strip()
-                                .replace("", "Galvanizado")
+                                .replace({"": "Galvanizado", "None": "Galvanizado", "nan": "Galvanizado"})
+                            )
+                            # Consolidar por pedido_id y material para evitar filas duplicadas
+                            df_mat_items = (
+                                df_mat_items.groupby(["pedido_id", "material"], as_index=False)["peso_items"]
+                                .sum()
                             )
 
-                            df_mat_ped = (
-                                df_mat_items.sort_values("peso_items", ascending=False)
-                                .drop_duplicates(subset=["pedido_id"], keep="first")[["pedido_id", "material"]]
+                            # Peso total por pedido en items_pedido para prorratear kg_reales
+                            tot_ped = df_mat_items.groupby("pedido_id")["peso_items"].transform("sum")
+                            df_mat_items["factor"] = 0.0
+                            mask_pos = tot_ped > 0
+                            df_mat_items.loc[mask_pos, "factor"] = (
+                                df_mat_items.loc[mask_pos, "peso_items"] / tot_ped[mask_pos]
                             )
 
-                            df_plot_g1 = df_ped_filtrado.merge(
-                                df_mat_ped, left_on="id", right_on="pedido_id", how="left"
+                            df_merge = df_ped_base.merge(
+                                df_mat_items[["pedido_id", "material", "factor"]],
+                                left_on="id",
+                                right_on="pedido_id",
+                                how="left",
                             )
-                            df_plot_g1["material"] = df_plot_g1["material"].fillna("Galvanizado")
+
+                            # Pedidos sin desglose en items_pedido -> 100% Galvanizado
+                            sin_desglose = df_merge["material"].isna()
+                            df_merge.loc[sin_desglose, "material"] = "Galvanizado"
+                            df_merge.loc[sin_desglose, "factor"] = 1.0
+
+                            # Si todos los factores del pedido eran 0, repartir igual o asignar a Galvanizado
+                            suma_fact = df_merge.groupby("id")["factor"].transform("sum")
+                            cero_fact = suma_fact <= 0
+                            df_merge.loc[cero_fact, "factor"] = 1.0
+                            df_merge.loc[cero_fact & (df_merge["material"] != "Galvanizado"), "factor"] = 0.0
+
+                            df_merge["kg_material"] = df_merge["kg_reales"] * df_merge["factor"]
+
+                            df_obras = (
+                                df_merge.groupby(["obra_codigo", "material"], as_index=False)["kg_material"]
+                                .sum()
+                                .rename(columns={"kg_material": "kg_reales"})
+                            )
                         else:
-                            df_plot_g1 = df_ped_filtrado.copy()
-                            df_plot_g1["material"] = "Galvanizado"
+                            df_obras = (
+                                df_ped_base.assign(material="Galvanizado")
+                                .groupby(["obra_codigo", "material"], as_index=False)["kg_reales"]
+                                .sum()
+                            )
 
-                        df_obras = (
-                            df_plot_g1.groupby(["obra_codigo", "material"], as_index=False)["kg_reales"]
-                            .sum()
-                        )
-                    df_obras = df_obras[df_obras["kg_reales"] > 0]
+                        df_obras = df_obras[df_obras["kg_reales"] > 0]
 
                     orden_obras = (
                         df_obras.groupby("obra_codigo")["kg_reales"]
